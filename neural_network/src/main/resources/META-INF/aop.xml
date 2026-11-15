@@ -1,0 +1,6 @@
+<aspectj>
+    <aspects>
+        <aspect name="com.nn.aspect.LoggingAspect"/>
+        <aspect name="com.nn.aspect.SecurityAspect"/>
+    </aspects>
+</aspectj>
