@@ -20,7 +20,7 @@ public class NeuralNetwork {
     public void connectLayers() {
         Random rand = new Random();
 
-        for (int i = 0; i < layers.size(); i++) {
+        for (int i = 0; i < layers.size() - 1; i++) {
             for (Neuron n : layers.get(i).getNeurons()) {
                 for (Neuron d : layers.get(i + 1).getNeurons()) {
                     Connection connection = new Connection(n, d, rand.nextDouble());
