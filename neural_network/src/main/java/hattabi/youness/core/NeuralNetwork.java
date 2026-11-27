@@ -29,6 +29,12 @@ public class NeuralNetwork {
                 }
             }
         }
+
+        for (int i = 1; i < layers.size(); i++) {
+            for (Neuron n : layers.get(i).getNeurons()) {
+                n.setBias(rand.nextDouble());
+            }
+        }
     }
 
     public void train() {
@@ -70,6 +76,11 @@ public class NeuralNetwork {
 
     public void runTraining() {
         Random rnd = new Random();
-        layers.forEach(l -> l.getNeurons().forEach(n -> n.getIncoming().forEach(c -> c.setWeight(rnd.nextDouble()))));
+        for (int i = 1; i < layers.size(); i++) {
+            for (Neuron n : layers.get(i).getNeurons()) {
+                n.setBias(rnd.nextDouble());
+                n.getIncoming().forEach(c -> c.setWeight(rnd.nextDouble()));
+            }
+        }
     }
 }

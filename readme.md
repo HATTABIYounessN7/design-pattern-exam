@@ -46,6 +46,7 @@ Deux aspects sont tissés **sans modifier le code métier** :
 - un aspect de **journalisation** (`LoggingAspect`) qui trace chaque appel de méthode et mesure sa durée ;
 - un aspect de **sécurité** (`SecurityAspect`) qui réserve l'entraînement au rôle `ADMIN` et exige une authentification pour la prédiction.
 
+Chaque neurone (hors couche d'entrée) possède en plus un **biais** : la sortie d'un neurone est `f(Σ wᵢ·xᵢ + b)`.
 Le projet est organisé comme un projet Maven, avec la racine de packages `hattabi.youness`.
 
 ## 2. Diagramme de classes
@@ -59,7 +60,7 @@ Lecture du diagramme :
 - `ActivationFunction` est stéréotypée `<<Strategy>>` et **réalisée** par `Sigmoid`, `Identity`, `SoftMax` et `LegacyActivationAdapter` (flèches pointillées).
 - `LegacyActivationAdapter` est stéréotypée `<<Adapter>>` : elle **adapte** l'interface `LegacyActivation` (`<<Adaptee>>`), réalisée par `LegacyTanh`.
 - `NeuralNetwork` **compose** une liste de `Layer` (au moins 2). `Layer` **compose** des `Neuron`, et se spécialise en `InputLayer`, `HiddenLayer` et `OutputLayer`.
-- Chaque `Neuron` référence une `ActivationFunction` et possède des `Connection` entrantes et sortantes ; chaque `Connection` relie un `Neuron` source à un `Neuron` destination et porte un poids compris entre 0 et 1.
+- Chaque `Neuron` référence une `ActivationFunction`, possède un **biais** (`bias`) et des `Connection` entrantes et sortantes ; chaque `Connection` relie un `Neuron` source à un `Neuron` destination et porte un poids compris entre 0 et 1.
 - `NeuralNetwork` référence son `NetworkState` courant (`<<State>>`), réalisé par `ConstructionState`, `TrainingState` et `TrainedState`.
 - `NeuralNetwork` référence une liste de `NetworkObserver` (`<<Observer>>`), réalisée par `Dashboard`.
 - `LoggingAspect` et `SecurityAspect` sont stéréotypés `<<aspect>>` et sont reliés par des dépendances `<<weaves>>` à `NeuralNetwork`. `SecurityAspect` dépend en plus de `SecurityContext` (`<<Singleton>>`), lui-même associé à `Role`.
@@ -241,11 +242,12 @@ public class Connection {
 }
 ```
 
-**`Neuron`** mémorise sa sortie, ses connexions entrantes et sortantes ainsi que sa fonction d'activation. `weightedSum()` calcule la somme pondérée des sorties des neurones sources.
+**`Neuron`** mémorise sa sortie, son **biais**, ses connexions entrantes et sortantes ainsi que sa fonction d'activation. `weightedSum()` calcule la somme pondérée des sorties des neurones sources, **à laquelle on ajoute le biais** : `z = Σ(wᵢ·xᵢ) + b`. Contrairement aux poids, le biais n'est pas borné. Les neurones de la couche d'entrée ne l'utilisent pas.
 
 ```java
 public class Neuron {
     private double output;
+    private double bias;
     private final List<Connection> incoming = new ArrayList<>();
     private final List<Connection> outgoing = new ArrayList<>();
     private final ActivationFunction activation;
@@ -255,13 +257,13 @@ public class Neuron {
     }
 
     public double weightedSum() {
-        double s = 0;
+        double s = bias;
         for (Connection c : incoming) {
             s += c.getSource().getOutput() * c.getWeight();
         }
         return s;
     }
-    // getters/setters et addIncoming() / addOutgoing()
+    // getters/setters (dont getBias() / setBias()) et addIncoming() / addOutgoing()
 }
 ```
 
@@ -319,11 +321,11 @@ public class InputLayer extends Layer {
 
 C'est le **contexte** du pattern State et le **sujet** du pattern Observer.
 
-- `connectLayers()` relie chaque neurone d'une couche à tous les neurones de la couche suivante, avec un poids aléatoire ;
+- `connectLayers()` relie chaque neurone d'une couche à tous les neurones de la couche suivante, avec un poids aléatoire, puis attribue un **biais aléatoire** à chaque neurone des couches cachée et de sortie ;
 - `train()`, `fit()` et `predict()` **délèguent** à l'état courant ;
 - `setState()` change l'état puis **notifie** tous les observateurs avec l'ancien et le nouveau nom d'état ;
 - `forward()` injecte les entrées dans la `InputLayer` puis propage couche par couche ;
-- `runTraining()` réinitialise les poids de manière aléatoire (il s'agit d'une **simulation** d'entraînement : il n'y a pas de rétropropagation dans cette version).
+- `runTraining()` réinitialise les poids **et les biais** de manière aléatoire (il s'agit d'une **simulation** d'entraînement : il n'y a pas de rétropropagation dans cette version).
 
 ```java
 public class NeuralNetwork {
@@ -615,9 +617,9 @@ Le début de l'exécution montre :
 - `Main.main(..)` : le point d'entrée est lui-même tracé ;
 - `SecurityContext.login(..)` avec les arguments `Youness, ADMIN` ;
 - plusieurs appels à `Layer.getNeurons()` pendant `connectLayers()` ;
-- pour chaque connexion créée : `Connection.setWeight(..)` avec un poids aléatoire compris entre 0 et 1, puis `Neuron.addOutgoing(..)` et `Neuron.addIncoming(..)`.
-
-Les durées sont affichées en microsecondes, ce qui confirme le fonctionnement de l'advice `@Around`.
+- pour chaque connexion créée : `Connection.setWeight(..)` avec un poids aléatoire compris entre 0 et 1, puis `Neuron.addOutgoing(..)` et `Neuron.addIncoming(..)` ;
+- en fin de `connectLayers()`, un appel à `Neuron.setBias(..)` pour chacun des 7 neurones des couches cachée et de sortie (5 + 2).
+  Les durées sont affichées en microsecondes, ce qui confirme le fonctionnement de l'advice `@Around`.
 
 **Capture du début de l'exécution :**
 
@@ -642,7 +644,7 @@ Cet affichage est la conséquence directe du code ; le défilement de la console
 Après `nn.train()`, le réseau est dans l'état `TRAINED` et la prédiction est autorisée. La capture montre la fin de l'exécution :
 
 - `TrainedState.predict(..)` retourne le résultat de la propagation avant (la durée affichée de l'ordre de 987 015 µs inclut le coût de la journalisation de chaque appel interne) ;
-- les sorties valent `y0 = 0.5634…` et `y1 = 0.4365…` avec **`sum = 1.0`**, ce qui valide le comportement de `SoftMax` (distribution de probabilités) ;
+- les sorties valent `y0 = 0.7191...` et `y1 = 0.2808...` avec **`sum = 1.0`**, ce qui valide le comportement de `SoftMax` (distribution de probabilités) ;
 - le `Dashboard` indique **2 transitions** : `CONSTRUCTION -> TRAINING` et `TRAINING -> TRAINED`, ce qui valide le pattern Observer ;
 - la construction se termine par `BUILD SUCCESS`.
 
@@ -661,6 +663,7 @@ Le diagramme de classes propose trois améliorations complémentaires :
 - **`ActivationFactory` (Factory)** : une méthode statique `create(String name)` qui retourne la bonne `ActivationFunction` à partir de son nom, pour éviter les `new` dispersés ;
 - **`NeuralNetworkBuilder` (Builder)** : une API fluide (`input(n)`, `hidden(n, act)`, `output(n, act)`, `observer(o)`, `build()`) qui remplace la séquence `addLayer` / `connectLayers` / `addObserver` ;
 - **un entraînement réel** : `runTraining()` ne fait que tirer de nouveaux poids aléatoires ; on pourrait le remplacer par une descente de gradient avec rétropropagation.
+- **un entraînement du biais** : comme les poids, le biais est aujourd'hui tiré au hasard ; avec une rétropropagation, il serait mis à jour avec `b ← b − η·∂L/∂b`.
 
 ## 6. Conclusion
 

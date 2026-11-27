@@ -7,6 +7,7 @@ import hattabi.youness.activation.ActivationFunction;
 
 public class Neuron {
     private double output;
+    private double bias;
     private final List<Connection> incoming = new ArrayList<>();
     private final List<Connection> outgoing = new ArrayList<>();
     private final ActivationFunction activation;
@@ -16,12 +17,20 @@ public class Neuron {
     }
 
     public double weightedSum() {
-        double s = 0;
+        double s = bias;
         for (Connection c : incoming) {
             s += c.getSource().getOutput() * c.getWeight();
         }
 
         return s;
+    }
+
+    public double getBias() {
+        return bias;
+    }
+
+    public void setBias(double bias) {
+        this.bias = bias;
     }
 
     public double getOutput() {
